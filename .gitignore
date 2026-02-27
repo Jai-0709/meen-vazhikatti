@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+venv/
+.venv/
+
+# Environment
+.env
+
+# Database
+*.db
+
+# ML artifacts (regenerated on startup)
+ml/fish_model.pkl
+ml/training_data.csv
+ml/todays_ocean_data.csv
+ml/confusion_matrix.png
+ml/feature_importance.png
+ml/model_info.json
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+.DS_Store

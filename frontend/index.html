@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meen Vazhikatti — மீன் வழிகாட்டி | AI Fish Zone Predictor</title>
+<meta name="description" content="AI-powered fish zone prediction for Tamil Nadu fishermen using NASA satellite data and XGBoost ML">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Space+Mono:wght@400;700&family=Noto+Sans+Tamil:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#020d1a;--bg2:#071a2e;--bg3:#0a2540;--accent:#00e5ff;--accent2:#00b8d4;--green:#00e676;--orange:#ff9100;--red:#ff1744;--text:#e0f7fa;--text2:#80cbc4;--glass:rgba(0,229,255,0.06);--border:rgba(0,229,255,0.15);--shadow:0 8px 32px rgba(0,0,0,0.4);--radius:16px;--font-head:'Syne',sans-serif;--font-mono:'Space Mono',monospace;--font-tamil:'Noto Sans Tamil','Syne',sans-serif}
+body{font-family:var(--font-head);background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden}
+.ocean-bg{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none;overflow:hidden}
+.wave{position:absolute;width:200%;height:200px;bottom:-40px;opacity:0.04;background:repeating-linear-gradient(90deg,transparent,transparent 50px,var(--accent) 50px,var(--accent) 51px);animation:wave 12s linear infinite}
+.wave:nth-child(2){bottom:-20px;opacity:0.02;animation-duration:18s;animation-direction:reverse}
+@keyframes wave{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
+@keyframes fadeIn{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pulse{0%,100%{box-shadow:0 0 8px var(--accent)}50%{box-shadow:0 0 24px var(--accent)}}
+@keyframes glow{0%,100%{filter:brightness(1)}50%{filter:brightness(1.3)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Layout */
+.app{display:flex;min-height:100vh;position:relative;z-index:1}
+.sidebar{width:260px;background:var(--bg2);border-right:1px solid var(--border);padding:20px 0;display:flex;flex-direction:column;position:fixed;height:100vh;z-index:10}
+.sidebar .logo{padding:16px 20px;text-align:center;border-bottom:1px solid var(--border);margin-bottom:8px}
+.sidebar .logo h1{font-size:1.3rem;color:var(--accent);font-weight:800;letter-spacing:1px}
+.sidebar .logo .tamil{font-family:var(--font-tamil);font-size:0.95rem;color:var(--text2);margin-top:2px}
+.sidebar .logo .sub{font-size:0.65rem;color:var(--text2);opacity:0.6;margin-top:4px;letter-spacing:2px;text-transform:uppercase}
+.nav{flex:1;padding:8px 12px}
+.nav-item{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:12px;cursor:pointer;transition:all 0.3s;color:var(--text2);font-size:0.85rem;margin-bottom:4px;border:1px solid transparent}
+.nav-item:hover{background:var(--glass);color:var(--text);border-color:var(--border)}
+.nav-item.active{background:rgba(0,229,255,0.1);color:var(--accent);border-color:var(--accent);font-weight:600}
+.nav-item .icon{font-size:1.2rem;width:28px;text-align:center}
+.main{flex:1;margin-left:260px;padding:24px 32px;min-height:100vh}
+.page{display:none;animation:fadeIn 0.5s ease}
+.page.active{display:block}
+
+/* Cards */
+.card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow);transition:transform 0.3s,border-color 0.3s}
+.card:hover{transform:translateY(-2px);border-color:var(--accent)}
+.card h3{font-size:1rem;color:var(--accent);margin-bottom:12px;font-weight:700}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:24px}
+.stat-card{background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:20px;text-align:center;transition:all 0.3s}
+.stat-card:hover{border-color:var(--accent);animation:pulse 2s infinite}
+.stat-card .value{font-family:var(--font-mono);font-size:2rem;font-weight:700;color:var(--accent);display:block}
+.stat-card .label{font-size:0.75rem;color:var(--text2);margin-top:4px;text-transform:uppercase;letter-spacing:1px}
+
+/* Forms */
+.form-group{margin-bottom:16px}
+.form-group label{display:block;font-size:0.8rem;color:var(--text2);margin-bottom:6px;text-transform:uppercase;letter-spacing:1px}
+.form-input,.form-select{width:100%;padding:12px 16px;background:var(--bg);border:1px solid var(--border);border-radius:12px;color:var(--text);font-family:var(--font-head);font-size:0.9rem;outline:none;transition:border-color 0.3s}
+.form-input:focus,.form-select:focus{border-color:var(--accent)}
+.form-select option{background:var(--bg2);color:var(--text)}
+.btn{padding:12px 28px;border:none;border-radius:12px;cursor:pointer;font-family:var(--font-head);font-size:0.9rem;font-weight:600;transition:all 0.3s;display:inline-flex;align-items:center;gap:8px}
+.btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--bg)}
+.btn-primary:hover{transform:translateY(-2px);box-shadow:0 4px 20px rgba(0,229,255,0.4)}
+.btn-secondary{background:transparent;border:1px solid var(--accent);color:var(--accent)}
+
+/* Tables */
+.table-wrap{overflow-x:auto;border-radius:12px;border:1px solid var(--border)}
+table{width:100%;border-collapse:collapse}
+th{background:var(--bg3);padding:12px 16px;text-align:left;font-size:0.75rem;text-transform:uppercase;letter-spacing:1px;color:var(--accent)}
+td{padding:12px 16px;border-top:1px solid var(--border);font-size:0.85rem;color:var(--text2)}
+tr:hover td{background:var(--glass)}
+
+/* Tags */
+.tag{display:inline-block;padding:4px 12px;border-radius:20px;font-size:0.7rem;font-weight:600}
+.tag-green{background:rgba(0,230,118,0.15);color:var(--green)}
+.tag-orange{background:rgba(255,145,0,0.15);color:var(--orange)}
+.tag-red{background:rgba(255,23,68,0.15);color:var(--red)}
+
+/* Progress bar */
+.progress-bar{height:8px;background:var(--bg);border-radius:4px;overflow:hidden;margin:8px 0}
+.progress-bar .fill{height:100%;border-radius:4px;transition:width 1s ease;background:linear-gradient(90deg,var(--accent),var(--green))}
+
+/* Toast */
+.toast{position:fixed;top:24px;right:24px;background:var(--bg3);border:1px solid var(--accent);border-radius:12px;padding:16px 24px;color:var(--text);z-index:999;animation:fadeIn 0.3s;display:none;max-width:400px;box-shadow:0 8px 32px rgba(0,229,255,0.2)}
+
+/* Spinner */
+.spinner{width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 0.8s linear infinite;margin:40px auto}
+
+/* Chart containers */
+.chart-bar{display:flex;align-items:center;gap:12px;margin:8px 0}
+.chart-bar .bar-label{font-size:0.8rem;color:var(--text2);width:100px;text-align:right}
+.chart-bar .bar-track{flex:1;height:28px;background:var(--bg);border-radius:6px;overflow:hidden;position:relative}
+.chart-bar .bar-fill{height:100%;border-radius:6px;transition:width 1s ease;display:flex;align-items:center;justify-content:flex-end;padding-right:8px;font-size:0.7rem;font-weight:700;color:var(--bg);min-width:30px}
+
+/* Map */
+.map-container{position:relative;width:100%;max-width:500px;margin:0 auto;background:var(--bg3);border-radius:var(--radius);border:1px solid var(--border);padding:20px;min-height:420px}
+.map-dot{position:absolute;width:20px;height:20px;border-radius:50%;cursor:pointer;transition:all 0.3s;z-index:2}
+.map-dot.high{background:var(--green);animation:pulse 2s infinite}
+.map-dot.medium{background:var(--orange)}
+.map-dot.low{background:var(--red)}
+.map-dot:hover{transform:scale(1.5)}
+.map-label{position:absolute;font-size:0.65rem;color:var(--text2);white-space:nowrap;pointer-events:none}
+
+/* Phone mockup */
+.phone-mock{background:var(--bg);border:2px solid var(--border);border-radius:24px;width:280px;padding:32px 16px 16px;margin:0 auto;position:relative;font-family:var(--font-tamil)}
+.phone-mock::before{content:'';position:absolute;top:12px;left:50%;transform:translateX(-50%);width:60px;height:4px;background:var(--border);border-radius:2px}
+.phone-mock .msg{background:#075e54;color:#fff;padding:12px;border-radius:0 12px 12px 12px;font-size:0.72rem;line-height:1.6;white-space:pre-line;max-height:350px;overflow-y:auto}
+
+/* Responsive */
+@media(max-width:900px){
+.sidebar{width:60px;overflow:hidden}.sidebar .logo h1,.sidebar .logo .tamil,.sidebar .logo .sub,.nav-item span{display:none}
+.sidebar .nav-item{justify-content:center;padding:12px}.main{margin-left:60px;padding:16px}
+.stat-grid{grid-template-columns:1fr 1fr}
+}
+@media(max-width:600px){.stat-grid{grid-template-columns:1fr}.main{padding:12px}}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:800px){.grid-2{grid-template-columns:1fr}}
+.page-title{font-size:1.5rem;font-weight:800;margin-bottom:20px;display:flex;align-items:center;gap:12px}
+.mb-16{margin-bottom:16px}.mb-24{margin-bottom:24px}.mt-16{margin-top:16px}
+.text-accent{color:var(--accent)}.text-green{color:var(--green)}.text-orange{color:var(--orange)}.text-red{color:var(--red)}
+
+/* Admin Styles */
+.btn-sm{padding:6px 14px;font-size:0.75rem;border-radius:8px}
+.btn-danger{background:rgba(255,23,68,0.2);border:1px solid var(--red);color:var(--red)}
+.btn-danger:hover{background:var(--red);color:#fff}
+.btn-warning{background:rgba(255,145,0,0.2);border:1px solid var(--orange);color:var(--orange)}
+.btn-warning:hover{background:var(--orange);color:#fff}
+.btn-success{background:rgba(0,230,118,0.2);border:1px solid var(--green);color:var(--green)}
+.btn-success:hover{background:var(--green);color:var(--bg)}
+.modal-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:100;display:none;align-items:center;justify-content:center}
+.modal-overlay.show{display:flex}
+.modal{background:var(--bg2);border:1px solid var(--accent);border-radius:var(--radius);padding:32px;width:90%;max-width:500px;animation:fadeIn 0.3s}
+.modal h3{color:var(--accent);margin-bottom:20px}
+.actions-cell{display:flex;gap:6px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div class="ocean-bg"><div class="wave"></div><div class="wave"></div></div>
+<div class="app">
+<!-- Sidebar -->
+<aside class="sidebar">
+<div class="logo">
+<h1>🐟 MEEN VAZHIKATTI</h1>
+<div class="tamil">மீன் வழிகாட்டி</div>
+<div class="sub">AI Fish Zone Predictor</div>
+</div>
+<nav class="nav">
+<div class="nav-item active" onclick="showPage('map')"><span class="icon">🗺️</span><span>Live Zone Map</span></div>
+<div class="nav-item" onclick="showPage('analytics')"><span class="icon">📊</span><span>Analytics</span></div>
+<div class="nav-item" onclick="showPage('register')"><span class="icon">👥</span><span>Fishermen</span></div>
+<div class="nav-item" onclick="showPage('alerts')"><span class="icon">📱</span><span>WhatsApp</span></div>
+<div class="nav-item" onclick="showPage('predict')"><span class="icon">🤖</span><span>AI Predict</span></div>
+<div class="nav-item" onclick="showPage('feedback')"><span class="icon">📈</span><span>Feedback</span></div>
+<div class="nav-item" onclick="showPage('admin')"><span class="icon">⚙️</span><span>Admin</span></div>
+</nav>
+</aside>
+
+<!-- Main Content -->
+<main class="main">
+
+<!-- PAGE 1: LIVE ZONE MAP -->
+<div id="page-map" class="page active">
+<h2 class="page-title">🗺️ Live Zone Map</h2>
+<div class="stat-grid" id="map-stats"><div class="spinner"></div></div>
+<div class="grid-2">
+<div class="card">
+<h3>Tamil Nadu Coastal Zones</h3>
+<div class="map-container" id="tn-map">
+<svg viewBox="0 0 400 500" width="100%" height="100%" style="position:absolute;top:0;left:0;opacity:0.15">
+<!-- Tamil Nadu state outline -->
+<path d="M168,18 L175,22 L185,20 L200,25 L215,22 L230,28 L245,32 L255,30 L268,35 L278,32 L290,38 L298,45 L305,42 L312,48 L318,55 L325,52 L330,58 L328,65 L322,72 L318,80 L322,88 L328,95 L332,105 L330,115 L325,122 L320,130 L318,140 L322,148 L328,155 L325,165 L318,172 L312,180 L308,190 L312,200 L318,208 L315,218 L308,225 L302,235 L298,245 L302,255 L308,262 L305,272 L298,280 L292,290 L288,300 L285,310 L280,320 L275,328 L268,335 L262,345 L255,355 L248,362 L240,370 L232,378 L225,385 L218,392 L210,398 L202,405 L195,412 L188,418 L180,425 L172,430 L165,435 L158,438 L150,442 L142,445 L135,448 L128,450 L120,448 L115,442 L112,435 L108,428 L105,420 L102,412 L98,405 L95,398 L92,390 L90,382 L88,375 L90,368 L95,360 L100,352 L105,345 L108,338 L112,330 L115,322 L118,315 L120,305 L118,295 L115,285 L112,275 L110,265 L112,255 L115,245 L118,235 L120,225 L118,215 L115,205 L118,195 L122,185 L125,175 L128,165 L130,155 L128,145 L125,135 L128,125 L132,118 L138,110 L142,102 L148,95 L152,85 L148,75 L145,65 L148,55 L152,48 L158,40 L162,32 L165,25 Z" fill="rgba(0,229,255,0.03)" stroke="var(--accent)" stroke-width="1.5"/>
+<!-- Coastal line highlight -->
+<path d="M325,52 L330,58 L328,65 L322,72 L318,80 L322,88 L328,95 L332,105 L330,115 L325,122 L320,130 L318,140 L322,148 L328,155 L325,165 L318,172 L312,180 L308,190 L312,200 L318,208 L315,218 L308,225 L302,235 L298,245 L302,255 L308,262 L305,272 L298,280 L292,290 L288,300 L285,310 L280,320 L275,328 L268,335 L262,345 L255,355 L248,362 L240,370 L232,378 L225,385 L218,392 L210,398 L202,405 L195,412 L188,418 L180,425 L172,430 L165,435 L158,438 L150,442 L142,445 L135,448 L128,450 L120,448" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-dasharray="4,3" opacity="0.5"/>
+<!-- District labels -->
+<text x="305" y="72" fill="var(--accent)" font-size="8" opacity="0.4">Chennai</text>
+<text x="305" y="175" fill="var(--accent)" font-size="8" opacity="0.4">Cuddalore</text>
+<text x="295" y="250" fill="var(--accent)" font-size="8" opacity="0.4">Nagapattinam</text>
+<text x="245" y="370" fill="var(--accent)" font-size="8" opacity="0.4">Ramanathapuram</text>
+<text x="145" y="420" fill="var(--accent)" font-size="8" opacity="0.4">Thoothukudi</text>
+<!-- Bay of Bengal label -->
+<text x="340" y="200" fill="var(--accent)" font-size="7" opacity="0.3" transform="rotate(90,340,200)">Bay of Bengal</text>
+</svg>
+<!-- Map dots injected by JS -->
+</div>
+</div>
+<div>
+<div class="card mb-16">
+<h3>Zone Details</h3>
+<div id="zone-details"><p style="color:var(--text2);font-size:0.85rem">Click a zone dot on the map to see details</p></div>
+</div>
+<div class="card">
+<h3>All Districts</h3>
+<div id="districts-list"><div class="spinner"></div></div>
+</div>
+</div>
+</div>
+</div>
+
+<!-- PAGE 2: ANALYTICS -->
+<div id="page-analytics" class="page">
+<h2 class="page-title">📊 Analytics Dashboard</h2>
+<div class="stat-grid" id="analytics-stats"><div class="spinner"></div></div>
+<div class="grid-2">
+<div class="card">
+<h3>District Performance</h3>
+<div id="district-perf"><div class="spinner"></div></div>
+</div>
+<div class="card">
+<h3>⛽ Fuel Savings Calculator</h3>
+<div class="form-group"><label>Trips per month</label><input class="form-input" type="number" id="fuel-trips" value="20" oninput="calcFuel()"></div>
+<div class="form-group"><label>Fuel cost per trip (₹)</label><input class="form-input" type="number" id="fuel-cost" value="2000" oninput="calcFuel()"></div>
+<div id="fuel-result" style="margin-top:16px"></div>
+</div>
+</div>
+</div>
+
+<!-- PAGE 3: FISHERMEN REGISTRATION -->
+<div id="page-register" class="page">
+<h2 class="page-title">👥 Fishermen Registration</h2>
+<div class="grid-2">
+<div class="card">
+<h3>Register New Fisherman</h3>
+<div class="form-group"><label>Name / பெயர்</label><input class="form-input" id="reg-name" placeholder="Enter name"></div>
+<div class="form-group"><label>Phone / தொலைபேசி</label><input class="form-input" id="reg-phone" placeholder="+919876543210"></div>
+<div class="form-group"><label>District / மாவட்டம்</label>
+<select class="form-select" id="reg-district"><option>Ramanathapuram</option><option>Nagapattinam</option><option>Cuddalore</option><option>Thoothukudi</option><option>Chennai</option></select></div>
+<div class="form-group"><label>Boat Type</label>
+<select class="form-select" id="reg-boat"><option>Traditional</option><option>Motorized</option><option>Trawler</option><option>FRP Boat</option></select></div>
+<div class="form-group"><label>Language</label>
+<select class="form-select" id="reg-lang"><option>Tamil</option><option>English</option></select></div>
+<button class="btn btn-primary" onclick="registerFisherman()">🐟 Register</button>
+</div>
+<div class="card">
+<h3>Registered Fishermen</h3>
+<div id="fishermen-table"><div class="spinner"></div></div>
+</div>
+</div>
+</div>
+
+<!-- PAGE 4: WHATSAPP ALERTS -->
+<div id="page-alerts" class="page">
+<h2 class="page-title">📱 WhatsApp Alert Panel</h2>
+<div class="grid-2">
+<div class="card">
+<h3>Send Prediction Alert</h3>
+<div class="form-group"><label>Select District</label>
+<select class="form-select" id="alert-district" onchange="previewAlert()"><option>Ramanathapuram</option><option>Nagapattinam</option><option>Cuddalore</option><option>Thoothukudi</option><option>Chennai</option></select></div>
+<button class="btn btn-primary mb-16" onclick="sendAlerts()">📤 Send Now</button>
+<div id="alert-progress" style="display:none">
+<p class="mb-16" id="alert-status-text">Sending...</p>
+<div class="progress-bar"><div class="fill" id="alert-progress-bar" style="width:0%"></div></div>
+<div id="alert-results" class="mt-16"></div>
+</div>
+</div>
+<div class="card">
+<h3>Message Preview</h3>
+<div class="phone-mock"><div class="msg" id="whatsapp-preview" style="font-family:var(--font-tamil)">Select a district to preview the message</div></div>
+</div>
+</div>
+</div>
+
+<!-- PAGE 5: AI PREDICTION -->
+<div id="page-predict" class="page">
+<h2 class="page-title">🤖 AI Prediction</h2>
+<div class="grid-2">
+<div class="card">
+<h3>Run Prediction</h3>
+<div class="form-group"><label>District</label>
+<select class="form-select" id="pred-district"><option>Ramanathapuram</option><option>Nagapattinam</option><option>Cuddalore</option><option>Thoothukudi</option><option>Chennai</option></select></div>
+<div class="form-group"><label>SST Override (optional, °C)</label><input class="form-input" id="pred-sst" placeholder="Leave blank for real data"></div>
+<div class="form-group"><label>Chlorophyll Override (optional, mg/m³)</label><input class="form-input" id="pred-chl" placeholder="Leave blank for real data"></div>
+<button class="btn btn-primary" onclick="runPrediction()">🔮 Predict Zones</button>
+<div id="pred-results" class="mt-16"></div>
+</div>
+<div>
+<div class="card mb-16">
+<h3>Model Performance</h3>
+<div id="model-info"><div class="spinner"></div></div>
+</div>
+<div class="card">
+<h3>Feature Importance</h3>
+<div id="feat-importance"><div class="spinner"></div></div>
+</div>
+</div>
+</div>
+</div>
+
+<!-- PAGE 6: FEEDBACK -->
+<div id="page-feedback" class="page">
+<h2 class="page-title">📈 Feedback & Accuracy</h2>
+<div class="stat-grid" id="feedback-stats"><div class="spinner"></div></div>
+<div class="grid-2">
+<div class="card">
+<h3>Catch Result Breakdown</h3>
+<div id="feedback-bars"><div class="spinner"></div></div>
+</div>
+<div class="card">
+<h3>Submit Feedback</h3>
+<div class="form-group"><label>Fisherman ID</label><input class="form-input" id="fb-fisherman" type="number" placeholder="Enter your ID"></div>
+<div class="form-group"><label>Catch Result</label>
+<select class="form-select" id="fb-level"><option value="1">🟢 நிறைய (Good)</option><option value="2">🟡 கொஞ்சம் (Medium)</option><option value="3">🔴 இல்லை (Poor)</option></select></div>
+<button class="btn btn-primary" onclick="submitFeedback()">📤 Submit</button>
+</div>
+</div>
+</div>
+
+<!-- PAGE 7: ADMIN DASHBOARD -->
+<div id="page-admin" class="page">
+<h2 class="page-title">⚙️ Admin Dashboard</h2>
+<div class="stat-grid" id="admin-stats"><div class="spinner"></div></div>
+<div class="card mb-24">
+<h3>Manage Fishermen</h3>
+<div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap">
+<select class="form-select" id="admin-filter-district" style="width:200px" onchange="loadAdmin()"><option value="">All Districts</option><option>Ramanathapuram</option><option>Nagapattinam</option><option>Cuddalore</option><option>Thoothukudi</option><option>Chennai</option></select>
+<button class="btn btn-secondary btn-sm" onclick="loadAdmin()">🔄 Refresh</button>
+</div>
+<div id="admin-table"><div class="spinner"></div></div>
+</div>
+</div>
+
+<!-- Edit Modal -->
+<div class="modal-overlay" id="edit-modal">
+<div class="modal">
+<h3>✏️ Edit Fisherman</h3>
+<input type="hidden" id="edit-id">
+<div class="form-group"><label>Name</label><input class="form-input" id="edit-name"></div>
+<div class="form-group"><label>Phone</label><input class="form-input" id="edit-phone"></div>
+<div class="form-group"><label>District</label>
+<select class="form-select" id="edit-district"><option>Ramanathapuram</option><option>Nagapattinam</option><option>Cuddalore</option><option>Thoothukudi</option><option>Chennai</option></select></div>
+<div class="form-group"><label>Boat Type</label>
+<select class="form-select" id="edit-boat"><option>Traditional</option><option>Motorized</option><option>Trawler</option><option>FRP Boat</option></select></div>
+<div class="form-group"><label>Language</label>
+<select class="form-select" id="edit-lang"><option>Tamil</option><option>English</option></select></div>
+<div style="display:flex;gap:12px;margin-top:16px">
+<button class="btn btn-primary" onclick="saveEdit()">💾 Save</button>
+<button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+</div>
+</div>
+</div>
+
+</div><!-- end main -->
+</div><!-- end app -->
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API='http://localhost:8000/api';
+let allPredictions={};
+
+// Navigation
+const PAGES=['map','analytics','register','alerts','predict','feedback','admin'];
+function showPage(id){
+document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+document.getElementById('page-'+id).classList.add('active');
+const idx=PAGES.indexOf(id);if(idx>=0)document.querySelectorAll('.nav-item')[idx].classList.add('active');
+if(id==='map')loadMap();
+if(id==='analytics')loadAnalytics();
+if(id==='register')loadFishermen();
+if(id==='alerts')previewAlert();
+if(id==='predict')loadModelInfo();
+if(id==='feedback')loadFeedback();
+if(id==='admin')loadAdmin();
+}
+
+function toast(msg,dur=3000){const t=document.getElementById('toast');t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',dur)}
+function showSpinner(el){el.innerHTML='<div class="spinner"></div>'}
+function showError(el,msg){el.innerHTML=`<p style="color:var(--red);font-size:0.85rem">⚠ ${msg}</p>`}
+
+// PAGE 1: Live Zone Map
+const MAP_POS={Chennai:{top:'14%',left:'78%'},Cuddalore:{top:'34%',left:'80%'},Nagapattinam:{top:'50%',left:'76%'},Ramanathapuram:{top:'74%',left:'62%'},Thoothukudi:{top:'85%',left:'38%'}};
+
+async function loadMap(){
+const sg=document.getElementById('map-stats');const dl=document.getElementById('districts-list');
+showSpinner(sg);showSpinner(dl);
+try{
+const r=await fetch(API+'/predict/all');const d=await r.json();const preds=d.predictions||{};
+allPredictions=preds;
+let avgSST=0,avgChl=0,avgWave=0,zones=0,n=0;
+const map=document.getElementById('tn-map');
+map.querySelectorAll('.map-dot,.map-label').forEach(e=>e.remove());
+let distHTML='';
+for(const[dist,info]of Object.entries(preds)){
+n++;avgSST+=info.sst;avgChl+=info.chlorophyll;avgWave+=info.wave_height;zones+=info.zones.length;
+const best=info.zones[0]||{probability:0};
+const pos=MAP_POS[dist]||{top:'50%',left:'50%'};
+const cls=best.probability>=70?'high':best.probability>=40?'medium':'low';
+const dot=document.createElement('div');
+dot.className='map-dot '+cls;dot.style.top=pos.top;dot.style.left=pos.left;
+dot.title=dist+' — '+best.probability+'%';
+dot.onclick=()=>showZoneDetail(dist,info);
+map.appendChild(dot);
+const lbl=document.createElement('div');lbl.className='map-label';
+lbl.style.top=`calc(${pos.top} + 24px)`;lbl.style.left=pos.left;
+lbl.textContent=dist;map.appendChild(lbl);
+const tagCls=best.probability>=70?'tag-green':best.probability>=40?'tag-orange':'tag-red';
+distHTML+=`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)">
+<span style="font-size:0.85rem">${dist}</span>
+<span class="tag ${tagCls}">${best.probability}%</span></div>`;
+}
+sg.innerHTML=`
+<div class="stat-card"><span class="value">${zones}</span><span class="label">Active Zones</span></div>
+<div class="stat-card"><span class="value">${n>0?(avgSST/n).toFixed(1):'—'}°C</span><span class="label">Avg SST</span></div>
+<div class="stat-card"><span class="value">${n>0?(avgChl/n).toFixed(2):'—'}</span><span class="label">Avg Chlorophyll</span></div>
+<div class="stat-card"><span class="value">${n>0?(avgWave/n).toFixed(1):'—'}m</span><span class="label">Avg Wave</span></div>`;
+dl.innerHTML=distHTML||'<p style="color:var(--text2)">No data</p>';
+}catch(e){showError(sg,'Could not load predictions: '+e.message);showError(dl,e.message)}
+}
+
+function showZoneDetail(dist,info){
+const el=document.getElementById('zone-details');
+let html=`<h4 style="color:var(--accent);margin-bottom:12px">${dist}</h4>
+<p style="font-size:0.8rem;color:var(--text2);margin-bottom:8px">🌡 SST: ${info.sst}°C | 🧪 Chl: ${info.chlorophyll} mg/m³ | 💨 Wind: ${info.wind_speed} km/h</p>`;
+for(const z of info.zones){
+const tagCls=z.probability>=70?'tag-green':z.probability>=40?'tag-orange':'tag-red';
+html+=`<div style="padding:10px;background:var(--bg);border-radius:10px;margin:8px 0;border:1px solid var(--border)">
+<div style="display:flex;justify-content:space-between;align-items:center">
+<span style="font-family:var(--font-tamil);font-size:0.85rem">${z.direction_tamil} (${z.direction_eng}) — ${z.distance_km} km</span>
+<span class="tag ${tagCls}">${z.probability}%</span></div>
+<div style="font-size:0.8rem;color:var(--text2);margin-top:4px">🐟 <span style="font-family:var(--font-tamil)">${z.fish_tamil}</span> (${z.fish_eng})</div>
+<div style="font-size:0.75rem;margin-top:2px">${z.safe?'✅ Safe':'⚠️ Caution'}</div>
+</div>`;
+}
+el.innerHTML=html;
+}
+
+// PAGE 2: Analytics
+async function loadAnalytics(){
+const sg=document.getElementById('analytics-stats');const dp=document.getElementById('district-perf');
+showSpinner(sg);showSpinner(dp);
+try{
+const[sr,fr]=await Promise.all([fetch(API+'/stats'),fetch(API+'/feedback/stats')]);
+const stats=await sr.json();const fb=await fr.json();
+sg.innerHTML=`
+<div class="stat-card"><span class="value">${stats.total_fishermen||0}</span><span class="label">Fishermen</span></div>
+<div class="stat-card"><span class="value">${stats.total_alerts_sent||0}</span><span class="label">Alerts Sent</span></div>
+<div class="stat-card"><span class="value">${fb.accuracy||0}%</span><span class="label">Accuracy</span></div>
+<div class="stat-card"><span class="value">${stats.fuel_savings_pct||35}%</span><span class="label">Fuel Saved</span></div>`;
+const bd=stats.district_breakdown||{};
+let tbl='<div class="table-wrap"><table><tr><th>District</th><th>Fishermen</th></tr>';
+for(const[d,c]of Object.entries(bd))tbl+=`<tr><td>${d}</td><td>${c}</td></tr>`;
+if(!Object.keys(bd).length)tbl+='<tr><td colspan="2" style="text-align:center">No registrations yet</td></tr>';
+tbl+='</table></div>';dp.innerHTML=tbl;
+}catch(e){showError(sg,e.message);showError(dp,e.message)}
+calcFuel();
+}
+
+function calcFuel(){
+const trips=parseInt(document.getElementById('fuel-trips')?.value)||20;
+const cost=parseInt(document.getElementById('fuel-cost')?.value)||2000;
+const saved=Math.round(trips*cost*0.35);
+const el=document.getElementById('fuel-result');
+if(el)el.innerHTML=`<div class="stat-card"><span class="value">₹${saved.toLocaleString()}</span><span class="label">Monthly Savings (est.)</span></div>`;
+}
+
+// PAGE 3: Registration
+async function registerFisherman(){
+const data={name:document.getElementById('reg-name').value,phone:document.getElementById('reg-phone').value,
+district:document.getElementById('reg-district').value,boat_type:document.getElementById('reg-boat').value,
+language:document.getElementById('reg-lang').value};
+if(!data.name||!data.phone){toast('⚠ Please fill name and phone');return}
+try{
+const r=await fetch(API+'/fishermen/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+if(!r.ok){const e=await r.json();throw new Error(e.detail||'Registration failed')}
+toast('✅ Registered successfully!');document.getElementById('reg-name').value='';document.getElementById('reg-phone').value='';
+loadFishermen();
+}catch(e){toast('❌ '+e.message)}
+}
+
+async function loadFishermen(){
+const el=document.getElementById('fishermen-table');showSpinner(el);
+try{
+const r=await fetch(API+'/fishermen');const data=await r.json();
+let html='<div class="table-wrap"><table><tr><th>ID</th><th>Name</th><th>Phone</th><th>District</th><th>Boat</th></tr>';
+for(const f of data)html+=`<tr><td>${f.id}</td><td>${f.name}</td><td>${f.phone}</td><td>${f.district}</td><td>${f.boat_type}</td></tr>`;
+if(!data.length)html+='<tr><td colspan="5" style="text-align:center">No fishermen registered yet</td></tr>';
+html+='</table></div>';el.innerHTML=html;
+}catch(e){showError(el,e.message)}
+}
+
+// PAGE 4: WhatsApp Alerts
+async function previewAlert(){
+const dist=document.getElementById('alert-district')?.value||'Ramanathapuram';
+const el=document.getElementById('whatsapp-preview');
+const today=new Date().toLocaleDateString('en-IN');
+el.textContent=`🐟 மீன் வழிகாட்டி — ${dist}\n━━━━━━━━━━━━━\nவணக்கம்!\n📅 ${today}\n\n📍 இடம் 1 (சிறந்தது):\nகிழக்கு திசையில் 12 கி.மீ\nமீன்: கானாங்கெழுத்தி\nவாய்ப்பு: Loading...\n\n🌊 கடல் நிலை: பாதுகாப்பு ✅\n⛽ எரிபொருள் சேமிப்பு: ~35%`;
+try{
+const r=await fetch(API+'/predict/'+dist);const d=await r.json();
+if(d.zones&&d.zones.length){
+let msg=`🐟 மீன் வழிகாட்டி — ${dist}\n━━━━━━━━━━━━━\nவணக்கம்!\n📅 ${today}\n\n`;
+d.zones.slice(0,3).forEach((z,i)=>{
+const ind=z.probability>=70?'🟢':z.probability>=40?'🟡':'🔴';
+msg+=`📍 இடம் ${i+1}${i===0?' (சிறந்தது)':''}:\n${z.direction_tamil} திசையில் ${z.distance_km} கி.மீ\nமீன்: ${z.fish_tamil}\nவாய்ப்பு: ${z.probability}% ${ind}\n\n`;
+});
+msg+=`🌊 கடல் நிலை: ${d.zones[0].safe?'பாதுகாப்பு ✅':'கவனம் ⚠️'}\n⛽ எரிபொருள் சேமிப்பு: ~35%\n\nஇன்று மீன் கிடைத்ததா?\n1️⃣ நிறைய | 2️⃣ கொஞ்சம் | 3️⃣ இல்லை`;
+el.textContent=msg;
+}}catch(e){}
+}
+
+async function sendAlerts(){
+const dist=document.getElementById('alert-district').value;
+const prog=document.getElementById('alert-progress');
+const bar=document.getElementById('alert-progress-bar');
+const txt=document.getElementById('alert-status-text');
+const res=document.getElementById('alert-results');
+prog.style.display='block';bar.style.width='20%';txt.textContent='Sending alerts for '+dist+'...';res.innerHTML='';
+try{
+bar.style.width='50%';
+const r=await fetch(API+'/alerts/send/'+dist,{method:'POST'});const d=await r.json();
+bar.style.width='100%';
+txt.textContent=`✅ Done! Sent ${d.sent}/${d.total_fishermen} alerts`;
+let rhtml='';for(const m of(d.messages||[]))rhtml+=`<p style="font-size:0.8rem;margin:4px 0">${m}</p>`;
+res.innerHTML=rhtml;toast(`📱 Sent ${d.sent} alerts for ${dist}`);
+}catch(e){bar.style.width='100%';txt.textContent='❌ Error: '+e.message;showError(res,e.message)}
+}
+
+// PAGE 5: AI Prediction
+async function runPrediction(){
+const dist=document.getElementById('pred-district').value;
+const el=document.getElementById('pred-results');showSpinner(el);
+try{
+const r=await fetch(API+'/predict/'+dist);const d=await r.json();
+let html=`<h4 style="color:var(--accent);margin:12px 0">${dist} — ${d.date||'Today'}</h4>`;
+if(d.ocean_data)html+=`<p style="font-size:0.8rem;color:var(--text2)">🌡 SST: ${d.ocean_data.sst}°C | 🧪 Chl: ${d.ocean_data.chlorophyll} mg/m³ | 💨 Wind: ${d.ocean_data.wind_speed} km/h | 🌊 Wave: ${d.ocean_data.wave_height}m</p>`;
+html+='<div style="margin-top:12px">';
+for(const z of(d.zones||[])){
+const pct=z.probability;const cls=pct>=70?'tag-green':pct>=40?'tag-orange':'tag-red';
+const bgClr=pct>=70?'var(--green)':pct>=40?'var(--orange)':'var(--red)';
+html+=`<div style="padding:12px;background:var(--bg);border-radius:10px;margin:8px 0;border:1px solid var(--border)">
+<div style="display:flex;justify-content:space-between"><span style="font-family:var(--font-tamil)">${z.direction_tamil} (${z.direction_eng}) — ${z.distance_km}km</span><span class="tag ${cls}">${pct}%</span></div>
+<div class="progress-bar"><div class="fill" style="width:${pct}%;background:${bgClr}"></div></div>
+<div style="font-size:0.8rem;color:var(--text2);font-family:var(--font-tamil)">🐟 ${z.fish_tamil} (${z.fish_eng}) ${z.safe?'✅':'⚠️'}</div></div>`;
+}
+html+='</div>';el.innerHTML=html;
+}catch(e){showError(el,e.message)}
+}
+
+async function loadModelInfo(){
+try{
+const r=await fetch(API+'/model/info');const d=await r.json();const m=d.model||{};
+const mi=document.getElementById('model-info');
+mi.innerHTML=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+<div><span style="color:var(--text2);font-size:0.8rem">Accuracy</span><br><span style="font-family:var(--font-mono);font-size:1.2rem;color:var(--green)">${((m.accuracy||0)*100).toFixed(1)}%</span></div>
+<div><span style="color:var(--text2);font-size:0.8rem">F1 Score</span><br><span style="font-family:var(--font-mono);font-size:1.2rem;color:var(--accent)">${((m.f1_score||0)*100).toFixed(1)}%</span></div>
+<div><span style="color:var(--text2);font-size:0.8rem">Precision</span><br><span style="font-family:var(--font-mono);font-size:1.2rem">${((m.precision||0)*100).toFixed(1)}%</span></div>
+<div><span style="color:var(--text2);font-size:0.8rem">Recall</span><br><span style="font-family:var(--font-mono);font-size:1.2rem">${((m.recall||0)*100).toFixed(1)}%</span></div>
+</div><p style="font-size:0.75rem;color:var(--text2);margin-top:12px">${m.model_type||'XGBoost'} | ${m.n_total_samples||0} samples | CV: ${((m.cv_accuracy||0)*100).toFixed(1)}%</p>`;
+const fi=document.getElementById('feat-importance');
+const imp=m.feature_importance||{};const sorted=Object.entries(imp).sort((a,b)=>b[1]-a[1]);
+let fhtml='';
+const maxVal=sorted.length?sorted[0][1]:1;
+for(const[feat,val]of sorted){
+const pct=(val/maxVal*100).toFixed(0);
+const colors=['#00e5ff','#00b8d4','#00acc1','#0097a7','#00838f','#006064','#004d40','#00695c','#00796b'];
+const ci=sorted.indexOf(sorted.find(s=>s[0]===feat))%colors.length;
+fhtml+=`<div class="chart-bar"><span class="bar-label">${feat}</span><div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${colors[ci]}">${(val*100).toFixed(0)}%</div></div></div>`;
+}
+fi.innerHTML=fhtml||'<p style="color:var(--text2)">Train model first</p>';
+}catch(e){
+document.getElementById('model-info').innerHTML='<p style="color:var(--text2)">Model info unavailable — train the model first</p>';
+document.getElementById('feat-importance').innerHTML='';
+}
+}
+
+// PAGE 6: Feedback
+async function loadFeedback(){
+const sg=document.getElementById('feedback-stats');const fb=document.getElementById('feedback-bars');
+showSpinner(sg);showSpinner(fb);
+try{
+const r=await fetch(API+'/feedback/stats');const d=await r.json();
+sg.innerHTML=`
+<div class="stat-card"><span class="value">${d.total_feedback||0}</span><span class="label">Total Responses</span></div>
+<div class="stat-card"><span class="value">${d.accuracy||0}%</span><span class="label">Accuracy Rate</span></div>
+<div class="stat-card"><span class="value text-green">${d.good||0}</span><span class="label">Good Catches</span></div>
+<div class="stat-card"><span class="value text-red">${d.poor||0}</span><span class="label">Poor Catches</span></div>`;
+const bd=d.breakdown||{};
+fb.innerHTML=`
+<div class="chart-bar"><span class="bar-label">🟢 Good</span><div class="bar-track"><div class="bar-fill" style="width:${bd.good_pct||0}%;background:var(--green)">${bd.good_pct||0}%</div></div></div>
+<div class="chart-bar"><span class="bar-label">🟡 Medium</span><div class="bar-track"><div class="bar-fill" style="width:${bd.medium_pct||0}%;background:var(--orange)">${bd.medium_pct||0}%</div></div></div>
+<div class="chart-bar"><span class="bar-label">🔴 Poor</span><div class="bar-track"><div class="bar-fill" style="width:${bd.poor_pct||0}%;background:var(--red)">${bd.poor_pct||0}%</div></div></div>`;
+}catch(e){showError(sg,e.message);showError(fb,e.message)}
+}
+
+async function submitFeedback(){
+const fid=document.getElementById('fb-fisherman').value;
+const level=document.getElementById('fb-level').value;
+if(!fid){toast('⚠ Enter fisherman ID');return}
+try{
+const r=await fetch(API+'/feedback',{method:'POST',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({fisherman_id:parseInt(fid),catch_level:parseInt(level)})});
+if(!r.ok){const e=await r.json();throw new Error(e.detail||'Failed')}
+toast('✅ Feedback submitted!');loadFeedback();
+}catch(e){toast('❌ '+e.message)}
+}
+
+// PAGE 7: Admin Dashboard
+async function loadAdmin(){
+const el=document.getElementById('admin-table');const sg=document.getElementById('admin-stats');
+showSpinner(el);showSpinner(sg);
+const dist=document.getElementById('admin-filter-district')?.value||'';
+try{
+const url=dist?API+'/fishermen?district='+encodeURIComponent(dist):API+'/fishermen';
+const[r,sr]=await Promise.all([fetch(url),fetch(API+'/stats')]);
+const data=await r.json();const stats=await sr.json();
+sg.innerHTML=`
+<div class="stat-card"><span class="value">${stats.total_fishermen||0}</span><span class="label">Total Fishermen</span></div>
+<div class="stat-card"><span class="value">${stats.active_fishermen||0}</span><span class="label">Active</span></div>
+<div class="stat-card"><span class="value">${stats.districts_covered||0}</span><span class="label">Districts</span></div>
+<div class="stat-card"><span class="value">${stats.total_alerts_sent||0}</span><span class="label">Alerts Sent</span></div>`;
+let html='<div class="table-wrap"><table><tr><th>ID</th><th>Name</th><th>Phone</th><th>District</th><th>Boat</th><th>Status</th><th>Actions</th></tr>';
+for(const f of data){
+const statusTag=f.active?'<span class="tag tag-green">Active</span>':'<span class="tag tag-red">Inactive</span>';
+html+=`<tr>
+<td>${f.id}</td><td>${f.name}</td><td>${f.phone}</td><td>${f.district}</td><td>${f.boat_type}</td>
+<td>${statusTag}</td>
+<td><div class="actions-cell">
+<button class="btn btn-sm btn-warning" onclick="openEdit(${f.id},'${f.name.replace(/'/g,"\\'") }','${f.phone}','${f.district}','${f.boat_type}','${f.language}')">✏️</button>
+<button class="btn btn-sm ${f.active?'btn-secondary':'btn-success'}" onclick="toggleActive(${f.id})">${f.active?'⏸':'▶️'}</button>
+<button class="btn btn-sm btn-danger" onclick="deleteFisherman(${f.id},'${f.name.replace(/'/g,"\\'")}')">🗑️</button>
+</div></td></tr>`;
+}
+if(!data.length)html+='<tr><td colspan="7" style="text-align:center">No fishermen found</td></tr>';
+html+='</table></div>';el.innerHTML=html;
+}catch(e){showError(el,e.message);showError(sg,e.message)}
+}
+
+function openEdit(id,name,phone,district,boat,lang){
+document.getElementById('edit-id').value=id;
+document.getElementById('edit-name').value=name;
+document.getElementById('edit-phone').value=phone;
+document.getElementById('edit-district').value=district;
+document.getElementById('edit-boat').value=boat;
+document.getElementById('edit-lang').value=lang;
+document.getElementById('edit-modal').classList.add('show');
+}
+function closeModal(){document.getElementById('edit-modal').classList.remove('show')}
+
+async function saveEdit(){
+const id=document.getElementById('edit-id').value;
+const data={name:document.getElementById('edit-name').value,phone:document.getElementById('edit-phone').value,
+district:document.getElementById('edit-district').value,boat_type:document.getElementById('edit-boat').value,
+language:document.getElementById('edit-lang').value};
+try{
+const r=await fetch(API+'/fishermen/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+if(!r.ok){const e=await r.json();throw new Error(e.detail||'Update failed')}
+toast('✅ Updated successfully!');closeModal();loadAdmin();
+}catch(e){toast('❌ '+e.message)}
+}
+
+async function toggleActive(id){
+try{
+const r=await fetch(API+'/fishermen/'+id+'/toggle',{method:'PATCH'});
+if(!r.ok){const e=await r.json();throw new Error(e.detail||'Toggle failed')}
+const d=await r.json();
+toast(`${d.active?'✅ Activated':'⏸ Deactivated'}: ${d.name}`);loadAdmin();
+}catch(e){toast('❌ '+e.message)}
+}
+
+async function deleteFisherman(id,name){
+if(!confirm('Delete fisherman "'+name+'" (ID: '+id+')? This cannot be undone.'))return;
+try{
+const r=await fetch(API+'/fishermen/'+id,{method:'DELETE'});
+if(!r.ok){const e=await r.json();throw new Error(e.detail||'Delete failed')}
+toast('🗑️ Deleted: '+name);loadAdmin();
+}catch(e){toast('❌ '+e.message)}
+}
+
+// Initial load
+loadMap();
+</script>
+</body>
+</html>
